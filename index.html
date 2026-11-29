@@ -1,0 +1,1812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chain Bloom</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Layout idea: a luminous twilight garden fills the screen; glass panels float on top.
+     The page recolors itself per world through --accent and --accent2. */
+  --bg: #1b1245;
+  --ink: #fff6e6;
+  --muted: #b9b2e6;
+  --accent: #ff6b9a;
+  --accent2: #ffb347;
+  --gold: #ffd23f;
+  --aqua: #7df9ff;
+  --glass: rgba(24, 16, 62, 0.58);
+  --glass-line: rgba(255, 255, 255, 0.16);
+  --font-display: "Bagel Fat One", "Arial Rounded MT Bold", "Trebuchet MS", system-ui, sans-serif;
+  --font-body: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.stage { position: fixed; inset: 0; }
+#field {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+#field:focus { outline: none; }
+#field:focus-visible { box-shadow: inset 0 0 0 3px var(--aqua); }
+.vignette {
+  position: fixed; inset: 0; pointer-events: none; z-index: 2;
+  background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(6, 3, 24, 0.55) 100%);
+}
+
+.glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+  border: 1px solid var(--glass-line);
+  border-radius: 22px;
+  box-shadow: 0 10px 40px rgba(5, 2, 25, 0.35);
+}
+
+/* ---------- HUD ---------- */
+.hud {
+  position: fixed; z-index: 5;
+  top: 12px; left: 12px; right: 12px;
+  display: grid;
+  grid-template-columns: auto 1fr auto auto auto;
+  grid-template-areas: "world goal score tries snd";
+  align-items: center;
+  gap: 22px;
+  padding: 10px 14px 10px 20px;
+  max-width: 1100px;
+  margin: 0 auto;
+  transition: opacity 0.3s, transform 0.3s;
+}
+[data-mode="title"] .hud, [data-mode="wish"] .hud, [data-mode="dream"] .hud, [data-mode="reveal"] .hud { opacity: 0; transform: translateY(-16px); pointer-events: none; }
+.world { grid-area: world; display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: 220px; }
+.eyebrow {
+  font: 600 11px/1 var(--font-body);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+  margin: 0;
+}
+.lvl { font: 400 26px/1 var(--font-display); letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
+.goal { grid-area: goal; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 14px; }
+.goal-top { display: flex; justify-content: space-between; font: 600 12px/1 var(--font-body); color: var(--muted); letter-spacing: 0.04em; }
+.goal-top b { color: var(--ink); font-variant-numeric: tabular-nums; font-weight: 700; }
+.track { position: relative; height: 12px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); }
+.track .fill {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  width: 0; border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  box-shadow: 0 0 14px var(--accent);
+  transition: width 0.22s cubic-bezier(.2,.9,.3,1.2);
+}
+.mk { position: absolute; top: -17px; width: 14px; height: 14px; margin-left: -7px; color: rgba(255,255,255,0.28); transition: color 0.2s, transform 0.3s cubic-bezier(.3,1.8,.5,1), filter 0.2s; }
+.mk svg { width: 100%; height: 100%; display: block; }
+.mk.on { color: var(--gold); transform: scale(1.35); filter: drop-shadow(0 0 6px var(--gold)); }
+.tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); border-radius: 2px; opacity: 0.85; }
+.tick::after { content: "goal"; position: absolute; top: 18px; left: 50%; transform: translateX(-50%); font: 600 9px/1 var(--font-body); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.score { grid-area: score; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.score b { font: 400 26px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.tries { grid-area: tries; display: flex; flex-direction: column; align-items: flex-end; gap: 7px; }
+.dots { display: flex; gap: 6px; height: 26px; align-items: center; }
+.dots i {
+  width: 14px; height: 14px; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fff, var(--gold) 55%, #ff9f1c);
+  box-shadow: 0 0 10px var(--gold);
+  transition: transform 0.3s, opacity 0.3s, box-shadow 0.3s;
+}
+.dots i.lost { transform: scale(0.6); opacity: 0.25; box-shadow: none; filter: grayscale(1); }
+.icon-btn {
+  grid-area: snd;
+  appearance: none;
+  display: grid; place-items: center;
+  width: 40px; height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--glass-line);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+  cursor: pointer; padding: 0;
+  transition: background 0.15s, transform 0.15s;
+}
+.icon-btn:hover { background: rgba(255, 255, 255, 0.18); transform: scale(1.06); }
+.icon-btn:focus-visible { outline: 3px solid var(--aqua); outline-offset: 2px; }
+.icon-btn svg { width: 20px; height: 20px; }
+.icon-btn .off { display: none; }
+.icon-btn[aria-pressed="false"] .on { display: none; }
+.icon-btn[aria-pressed="false"] .off { display: block; }
+
+/* ---------- Floating text ---------- */
+.banner {
+  position: fixed; z-index: 4;
+  left: 50%; bottom: 22px;
+  transform: translate(-50%, 12px);
+  max-width: calc(100% - 32px);
+  width: max-content;
+  padding: 11px 20px;
+  font: 500 15px/1.4 var(--font-body);
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s, transform 0.3s;
+}
+.banner.on { opacity: 1; transform: translate(-50%, 0); }
+.banner b { color: var(--gold); font-weight: 700; }
+.banner em { font-style: normal; color: var(--accent); font-weight: 700; }
+.errtoast { position: fixed; z-index: 30; left: 12px; right: 12px; bottom: 12px; max-width: 560px; margin: 0 auto; padding: 10px 14px; border-radius: 12px; background: #3a0f1c; border: 1px solid #ff6b8a; color: #ffd6de; font: 500 13px/1.4 var(--font-body); user-select: text; -webkit-user-select: text; }
+.errtoast[hidden] { display: none; }
+.intro {
+  position: fixed; z-index: 4;
+  left: 0; right: 0; top: 30%;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  text-align: center; padding: 0 16px;
+  pointer-events: none;
+  opacity: 0; transform: scale(0.9);
+  transition: opacity 0.4s, transform 0.5s cubic-bezier(.2,1.4,.4,1);
+}
+.intro.show { opacity: 1; transform: none; }
+.intro small { font: 600 13px/1 var(--font-body); letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted); }
+.intro b { font: 400 clamp(2.4rem, 9vw, 5.5rem)/1 var(--font-display); color: var(--accent); text-shadow: 0 0 40px var(--accent), 0 6px 0 rgba(0,0,0,0.25); text-wrap: balance; }
+
+.screen {
+  position: fixed; inset: 0; z-index: 6;
+  display: flex; flex-direction: column;
+  pointer-events: none;
+  padding: clamp(20px, 5vw, 64px);
+  overflow-y: auto;
+}
+.screen[hidden] { display: none; }
+.screen > * { pointer-events: auto; }
+.center { align-items: center; justify-content: center; }
+
+/* ---------- Title ---------- */
+.title { justify-content: flex-end; align-items: flex-start; gap: 20px; }
+.title > * { pointer-events: none; }
+.title .row, .title .ai { pointer-events: none; }
+.wordmark { margin: 0; display: flex; flex-direction: column; line-height: 0.82; }
+.wrow { display: flex; font: 400 clamp(4rem, 17vw, 10.5rem)/0.9 var(--font-display); letter-spacing: -0.01em; }
+.ch {
+  display: inline-block;
+  color: var(--c);
+  text-shadow: 0 0 0.35em color-mix(in srgb, var(--c) 55%, transparent), 0 0.06em 0 rgba(8, 3, 30, 0.45);
+  animation: rise 0.7s cubic-bezier(.2,1.5,.4,1) backwards, bob 3.4s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 70ms), calc(0.9s + var(--i) * 160ms);
+}
+@keyframes rise { from { transform: translateY(0.6em) scale(0.6) rotate(-8deg); opacity: 0; } }
+@keyframes bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-0.05em) rotate(-1.5deg); } }
+.how { margin: 0; max-width: 34ch; font: 500 clamp(1.05rem, 2.4vw, 1.3rem)/1.45 var(--font-body); color: var(--ink); text-shadow: 0 2px 14px rgba(8,3,30,0.7); }
+.steps { display: flex; gap: 10px; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+.steps li { padding: 9px 14px 9px 10px; border-radius: 99px; font: 600 14px/1 var(--font-body); display: flex; align-items: center; gap: 9px; }
+.steps li span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #1a1240; font: 700 12px/1 var(--font-body); }
+.row { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.best { margin: 0; font: 600 14px/1 var(--font-body); letter-spacing: 0.06em; color: var(--muted); text-transform: uppercase; }
+.best b { color: var(--gold); font-weight: 700; }
+.ai { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.ai[hidden] { display: none; }
+.ai .eyebrow { display: flex; align-items: center; gap: 8px; text-shadow: 0 2px 10px rgba(8,3,30,0.8); }
+.ai .eyebrow::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--aqua); box-shadow: 0 0 10px var(--aqua); animation: blink 1.8s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: 0.35; } }
+
+.btn {
+  pointer-events: auto;
+  appearance: none; border: 0;
+  padding: 17px 34px;
+  border-radius: 99px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color: #1a1240;
+  font: 400 21px/1 var(--font-display);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 8px 0 rgba(8,3,30,0.35), 0 0 34px color-mix(in srgb, var(--accent) 60%, transparent);
+  transition: transform 0.12s, box-shadow 0.12s, opacity 0.2s;
+}
+.btn:hover { transform: translateY(-2px) scale(1.04); }
+.btn:active { transform: translateY(5px); box-shadow: 0 3px 0 rgba(8,3,30,0.35), 0 0 20px color-mix(in srgb, var(--accent) 60%, transparent); }
+.btn:focus-visible { outline: 3px solid var(--aqua); outline-offset: 4px; }
+.btn:disabled { opacity: 0.65; cursor: progress; transform: none; }
+.btn.pulse { animation: pulse 2.2s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { box-shadow: 0 8px 0 rgba(8,3,30,0.35), 0 0 24px color-mix(in srgb, var(--accent) 45%, transparent); } 50% { box-shadow: 0 8px 0 rgba(8,3,30,0.35), 0 0 52px color-mix(in srgb, var(--accent) 85%, transparent); } }
+.btn.ghost {
+  background: rgba(255,255,255,0.1);
+  color: var(--ink);
+  font-size: 17px; padding: 14px 24px;
+  box-shadow: inset 0 0 0 1px var(--glass-line), 0 8px 0 rgba(8,3,30,0.3);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+.btn.ghost:hover { background: rgba(255,255,255,0.2); }
+.btn.small { font-size: 15px; padding: 12px 20px; }
+.btnrow { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 20px; }
+
+/* ---------- Result ---------- */
+.card { width: min(100%, 440px); padding: 26px 28px 28px; animation: pop 0.45s cubic-bezier(.2,1.4,.4,1); }
+.card.wide { width: min(100%, 580px); }
+@keyframes pop { from { transform: translateY(24px) scale(0.92); opacity: 0; } }
+.stars { display: flex; gap: 8px; margin: 2px 0 12px; }
+.stars svg { width: 46px; height: 46px; color: rgba(255,255,255,0.16); }
+.stars svg.on { color: var(--gold); filter: drop-shadow(0 0 12px var(--gold)); animation: starpop 0.6s cubic-bezier(.2,1.8,.4,1) backwards; animation-delay: calc(0.25s + var(--i) * 0.22s); }
+@keyframes starpop { from { transform: scale(0) rotate(-90deg); } }
+.card h2 { margin: 0; font: 400 clamp(2.2rem, 9vw, 3.4rem)/0.95 var(--font-display); color: var(--accent); text-shadow: 0 0 30px color-mix(in srgb, var(--accent) 60%, transparent); text-wrap: balance; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; margin: 22px 0 0; }
+.stats div { display: flex; flex-direction: column; gap: 6px; }
+.stats dt { font: 600 11px/1 var(--font-body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.stats dd { margin: 0; font: 400 24px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.note { margin: 18px 0 0; min-height: 1.4em; font: 500 15px/1.4 var(--font-body); color: var(--ink); }
+.note b { color: var(--gold); }
+.card .btn { margin-top: 20px; }
+.card .btnrow .btn { margin-top: 0; }
+
+.mind { display: flex; gap: 12px; align-items: flex-start; margin-top: 16px; padding: 12px 14px; border-radius: 16px; background: rgba(255,255,255,0.07); border: 1px solid var(--glass-line); }
+.mind[hidden] { display: none; }
+.mind .orb { flex: none; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, var(--accent) 55%, transparent 72%); box-shadow: 0 0 18px var(--accent); animation: orb 1.6s ease-in-out infinite; }
+@keyframes orb { 50% { transform: scale(1.18); box-shadow: 0 0 30px var(--accent); } }
+.mind div { display: flex; flex-direction: column; gap: 5px; }
+.mind p { margin: 0; font: 500 15px/1.4 var(--font-body); }
+
+/* ---------- Wish, dream, reveal ---------- */
+.lead { margin: 10px 0 0; color: var(--muted); font: 500 16px/1.45 var(--font-body); }
+.field { position: relative; margin-top: 16px; }
+textarea {
+  width: 100%; resize: none;
+  border-radius: 16px;
+  border: 1px solid var(--glass-line);
+  background: rgba(8, 3, 30, 0.45);
+  color: var(--ink);
+  font: 500 18px/1.4 var(--font-body);
+  padding: 14px 56px 14px 16px;
+  user-select: text; -webkit-user-select: text;
+}
+textarea::placeholder { color: rgba(185, 178, 230, 0.7); }
+textarea:focus-visible { outline: 3px solid var(--aqua); outline-offset: 2px; }
+.mic { position: absolute; right: 8px; top: 8px; width: 38px; height: 38px; }
+.mic[hidden] { display: none; }
+.mic.on { background: var(--accent); color: #1a1240; animation: orb 1s ease-in-out infinite; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.chip { appearance: none; border: 1px solid var(--glass-line); background: rgba(255,255,255,0.08); color: var(--ink); padding: 8px 13px; border-radius: 99px; font: 500 13px/1.2 var(--font-body); cursor: pointer; text-align: left; }
+.chip:hover { background: rgba(255,255,255,0.18); }
+.chip:focus-visible { outline: 3px solid var(--aqua); outline-offset: 2px; }
+.err { color: #ff9aa8; min-height: 1.3em; margin: 12px 0 0; font: 600 14px/1.3 var(--font-body); }
+.dream { padding: 30px 36px 26px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 18px; width: min(90vw, 380px); }
+.dream p { margin: 0; font: 500 17px/1.4 var(--font-body); min-height: 1.4em; }
+.bud { position: relative; width: 88px; height: 88px; }
+.bud .ring { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--accent), var(--accent2), var(--aqua), var(--accent)); -webkit-mask: radial-gradient(circle, transparent 52%, #000 54%); mask: radial-gradient(circle, transparent 52%, #000 54%); animation: spin 2.2s linear infinite; filter: drop-shadow(0 0 14px var(--accent)); }
+.bud .dot { position: absolute; inset: 30px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, var(--accent) 60%); box-shadow: 0 0 24px var(--accent); animation: orb 1.2s ease-in-out infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.reveal { justify-content: center; align-items: flex-start; gap: 14px; }
+.reveal > * { pointer-events: none; }
+.reveal .btnrow, .reveal .btnrow * { pointer-events: auto; }
+.reveal h2 { margin: 0; font: 400 clamp(3rem, 12vw, 7.5rem)/0.92 var(--font-display); color: var(--accent); text-shadow: 0 0 50px var(--accent), 0 8px 0 rgba(8,3,30,0.4); text-wrap: balance; max-width: 14ch; animation: pop 0.6s cubic-bezier(.2,1.4,.4,1); }
+.reveal .tag { margin: 0; font: 500 clamp(1.1rem, 2.6vw, 1.5rem)/1.35 var(--font-body); max-width: 32ch; text-shadow: 0 2px 14px rgba(8,3,30,0.8); }
+.rules { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; max-width: 640px; }
+.rules li { padding: 8px 14px; border-radius: 99px; font: 600 13px/1 var(--font-body); background: var(--glass); border: 1px solid var(--glass-line); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.reveal .quote { margin: 4px 0 0; max-width: 46ch; font: 500 15px/1.5 var(--font-body); color: var(--muted); font-style: italic; text-shadow: 0 2px 12px rgba(8,3,30,0.8); }
+
+@media (max-width: 620px) {
+  .hud {
+    grid-template-columns: 1fr auto auto auto;
+    grid-template-areas: "world score tries snd" "goal goal goal goal";
+    gap: 8px 14px;
+    padding: 10px 12px 12px 16px;
+  }
+  .goal { padding-top: 16px; }
+  .score { align-items: flex-start; }
+  .lvl, .score b { font-size: 22px; }
+  .banner { bottom: 14px; font-size: 14px; }
+  .card { padding: 22px 20px 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body data-mode="title">
+
+<div class="stage" id="stage">
+  <canvas id="field" tabindex="0" aria-label="Play field. Press and hold to aim, release to bloom. With a keyboard, move the reticle with arrow keys and press Space."></canvas>
+</div>
+<div class="vignette" aria-hidden="true"></div>
+
+<header class="hud glass" id="hud">
+  <div class="world"><span class="eyebrow" id="wName">Dusk Meadow</span><span class="lvl">Level <span id="hudLevel">1</span></span></div>
+  <div class="goal">
+    <div class="goal-top"><span>Bloomed <b id="hudCount">0</b> of <b id="hudNeed">2</b> needed</span><span><b id="hudSeeds">0</b> seeds</span></div>
+    <div class="track" id="track">
+      <div class="fill" id="trackFill"></div>
+      <div class="tick" id="mkNeed"></div>
+      <div class="mk" id="mk2"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.6 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z"/></svg></div>
+      <div class="mk" id="mk3"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.6 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z"/></svg></div>
+    </div>
+  </div>
+  <div class="score"><span class="eyebrow">Score</span><b id="hudScore">0</b></div>
+  <div class="tries"><span class="eyebrow">Tries</span><div class="dots" id="hudTries" role="img" aria-label="3 tries left"></div></div>
+  <button class="icon-btn" id="soundBtn" type="button" aria-pressed="true" aria-label="Sound on">
+    <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+    <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M17 9l5 6M22 9l-5 6"/></svg>
+  </button>
+</header>
+
+<div class="banner glass" id="banner" aria-live="polite"></div>
+<div class="errtoast" id="errToast" role="alert" hidden></div>
+<div class="intro" id="intro" aria-hidden="true"><small id="introSmall"></small><b id="introName"></b></div>
+
+<section class="screen title" id="screenTitle">
+  <h1 class="wordmark" id="wordmark" aria-label="Chain Bloom"></h1>
+  <p class="how">Fireflies drift through the dusk. Press, aim and release once. Every seed your bloom touches blooms too.</p>
+  <ol class="steps">
+    <li class="glass"><span>1</span>Press and hold to aim</li>
+    <li class="glass"><span>2</span>Release to bloom</li>
+    <li class="glass"><span>3</span>Watch it chain</li>
+  </ol>
+  <div class="row">
+    <button class="btn pulse" id="playBtn" type="button" style="pointer-events:auto">Play</button>
+    <p class="best" id="bestLine"></p>
+  </div>
+  <div class="ai" id="aiGroup">
+    <p class="eyebrow" id="aiLabel">Connecting to Claude…</p>
+    <div class="row">
+      <button class="btn ghost" id="wishBtn" type="button" style="pointer-events:auto">Make a wish</button>
+      <button class="btn ghost" id="mindBtn" type="button" style="pointer-events:auto">Face the Garden Mind</button>
+    </div>
+  </div>
+</section>
+
+<section class="screen center" id="screenWish" hidden>
+  <div class="card wide glass">
+    <p class="eyebrow">Wish world</p>
+    <h2>Make a wish</h2>
+    <p class="lead">Describe any place. Claude invents how it looks, how its seeds move and how its blooms behave, then you play it.</p>
+    <div class="field">
+      <textarea id="wishText" maxlength="140" rows="2" placeholder="a haunted ballroom where fireflies waltz in pairs" aria-label="Describe your world"></textarea>
+      <button class="icon-btn mic" id="micBtn" type="button" hidden aria-label="Speak your wish" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+    </div>
+    <div class="chips" id="wishChips"></div>
+    <p class="err" id="wishErr" role="alert"></p>
+    <div class="btnrow">
+      <button class="btn" id="wishGo" type="button">Invent my world</button>
+      <button class="btn ghost small" id="wishBack" type="button">Back</button>
+    </div>
+  </div>
+</section>
+
+<section class="screen center" id="screenDream" hidden>
+  <div class="dream glass" role="status">
+    <div class="bud" aria-hidden="true"><i class="ring"></i><i class="dot"></i></div>
+    <p id="dreamText">Listening…</p>
+    <button class="btn ghost small" id="dreamCancel" type="button">Cancel</button>
+  </div>
+</section>
+
+<section class="screen reveal" id="screenReveal" hidden>
+  <p class="eyebrow">Your wish became</p>
+  <h2 id="revName"></h2>
+  <p class="tag" id="revTag"></p>
+  <ul class="rules" id="revRules"></ul>
+  <p class="quote" id="revIntro"></p>
+  <div class="btnrow">
+    <button class="btn" id="revGo" type="button">Enter this world</button>
+    <button class="btn ghost small" id="revBack" type="button">Wish again</button>
+  </div>
+</section>
+
+<section class="screen center" id="screenResult" hidden>
+  <div class="card glass" role="group" aria-labelledby="resTitle">
+    <p class="eyebrow" id="resEyebrow"></p>
+    <div class="stars" id="resStars" aria-hidden="true"></div>
+    <h2 id="resTitle"></h2>
+    <dl class="stats" id="resStats"></dl>
+    <div class="mind" id="mind" hidden><i class="orb"></i><div><p class="eyebrow">The Garden Mind</p><p id="mindText"></p></div></div>
+    <p class="note" id="resNote"></p>
+    <button class="btn" id="resBtn" type="button"></button>
+  </div>
+</section>
+
+<script>
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const rand = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
+  const TAU = Math.PI * 2;
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const easeOutBack = (t) => { const c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const toHex = (c) => '#' + c.map((v) => ('0' + Math.round(clamp(v, 0, 255)).toString(16)).slice(-2)).join('');
+  const rgba = (c, a) => 'rgba(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ',' + a + ')';
+  const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const lum = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+  const WHITE = [255, 255, 255];
+  const BLACK = [0, 0, 0];
+
+  // ---------- Worlds ----------
+  const mkWorld = (name, bg, pal) => ({ name, bg: bg.map(hex), pal: pal.map(hex), palHex: pal });
+  const WORLDS = [
+    mkWorld('Dusk Meadow', ['#1b1245', '#4a1f66'], ['#ff6b9a', '#ffb347', '#7df9ff', '#c792ff', '#ff8a5b']),
+    mkWorld('Glow Lagoon', ['#032a33', '#0b5560'], ['#5ef2d6', '#ffd166', '#ff7eb6', '#8ecbff', '#b8ff7a']),
+    mkWorld('Ember Dunes', ['#2b0f21', '#6a2230'], ['#ffa24d', '#ff5d73', '#ffe29a', '#ff8ad8', '#9be7ff']),
+    mkWorld('Aurora Reef', ['#0a1c3d', '#1b3b73'], ['#6cffb3', '#78c8ff', '#e58bff', '#fff06a', '#ff8a8a'])
+  ];
+  const worldOf = (L) => WORLDS[Math.floor((L - 1) / 4) % WORLDS.length];
+
+  let world = WORLDS[0];
+  let pal = world.pal;
+  let bgA = world.bg[0].slice(), bgB = world.bg[1].slice();
+
+  function applyWorldCss() {
+    const r = document.documentElement.style;
+    r.setProperty('--accent', world.palHex[0]);
+    r.setProperty('--accent2', world.palHex[1]);
+    r.setProperty('--bg', toHex(world.bg[0]));
+  }
+
+  const canvas = $('field');
+  const ctx = canvas.getContext('2d');
+
+  // ---------- Title wordmark ----------
+  (function buildWordmark() {
+    const cols = ['#ff6b9a', '#ffb347', '#7df9ff', '#c792ff', '#ff8a5b'];
+    let i = 0;
+    for (const word of ['Chain', 'Bloom']) {
+      const row = document.createElement('span');
+      row.className = 'wrow';
+      row.setAttribute('aria-hidden', 'true');
+      for (const ch of word) {
+        const s = document.createElement('span');
+        s.className = 'ch';
+        s.textContent = ch;
+        s.style.setProperty('--i', i);
+        s.style.setProperty('--c', cols[i % cols.length]);
+        row.appendChild(s);
+        i++;
+      }
+      $('wordmark').appendChild(row);
+    }
+  })();
+
+  // ---------- Persistent best score ----------
+  let best = 0;
+  try { best = parseInt(localStorage.getItem('chainbloom.best') || '0', 10) || 0; } catch (e) {}
+  function saveBest() {
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem('chainbloom.best', String(best)); } catch (e) {}
+    }
+  }
+
+  // ---------- Sound ----------
+  let audio = null, master = null, noiseBuf = null;
+  let soundOn = true, nextPing = 0;
+  function ensureAudio() {
+    try {
+      if (!audio) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audio = new AC();
+        const comp = audio.createDynamicsCompressor();
+        master = audio.createGain();
+        master.gain.value = 0.8;
+        const delay = audio.createDelay(1);
+        delay.delayTime.value = 0.27;
+        const fb = audio.createGain(); fb.gain.value = 0.32;
+        const wet = audio.createGain(); wet.gain.value = 0.3;
+        master.connect(comp);
+        master.connect(delay);
+        delay.connect(fb); fb.connect(delay);
+        delay.connect(wet); wet.connect(comp);
+        comp.connect(audio.destination);
+        noiseBuf = audio.createBuffer(1, audio.sampleRate * 0.5, audio.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (audio.state === 'suspended') audio.resume().catch(() => {});
+    } catch (e) { audio = null; master = null; }
+  }
+  function tone(freq, t, dur, type, vol) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  const SCALE = [0, 2, 4, 7, 9];
+  function noteFreq(i, base) {
+    const deg = SCALE[i % 5] + 12 * Math.min(Math.floor(i / 5), 3);
+    return base * Math.pow(2, deg / 12);
+  }
+  function ping(i, low) {
+    if (!soundOn || !audio) return;
+    try {
+      const t = Math.max(audio.currentTime, nextPing);
+      if (t - audio.currentTime > 0.6) return;
+      nextPing = t + 0.04;
+      const f = noteFreq(i, low ? 196 : 261.63);
+      tone(f, t, 0.5, 'sine', 0.08);
+      tone(f * 2, t, 0.25, 'triangle', 0.025);
+    } catch (e) {}
+  }
+  function whoosh() {
+    if (!soundOn || !audio) return;
+    try {
+      const t = audio.currentTime;
+      const s = audio.createBufferSource(); s.buffer = noiseBuf;
+      const f = audio.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2;
+      f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(2200, t + 0.28);
+      const g = audio.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.09, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+      s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + 0.35);
+    } catch (e) {}
+  }
+  function sfxClear() {
+    if (!soundOn || !audio) return;
+    try { const t = audio.currentTime; [0, 4, 7, 12, 16, 19].forEach((st, k) => tone(261.63 * Math.pow(2, st / 12), t + k * 0.08, 0.7, 'triangle', 0.07)); } catch (e) {}
+  }
+  function sfxFail() {
+    if (!soundOn || !audio) return;
+    try {
+      const t = audio.currentTime;
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(330, t); o.frequency.exponentialRampToValueAtTime(110, t + 0.6);
+      g.gain.setValueAtTime(0.09, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+      o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.7);
+    } catch (e) {}
+  }
+  function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
+
+  $('soundBtn').addEventListener('click', () => {
+    soundOn = !soundOn;
+    $('soundBtn').setAttribute('aria-pressed', String(soundOn));
+    $('soundBtn').setAttribute('aria-label', soundOn ? 'Sound on' : 'Sound off');
+    if (soundOn) ensureAudio(); else hush();
+  });
+
+  let errTimer = 0;
+  function showErr(msg) {
+    const t = $('errToast');
+    t.textContent = String(msg).slice(0, 300);
+    t.hidden = false;
+    clearTimeout(errTimer);
+    errTimer = setTimeout(() => { t.hidden = true; }, 9000);
+  }
+  window.addEventListener('error', (e) => showErr('Error: ' + (e.message || 'unknown') + (e.lineno ? ' (line ' + e.lineno + ')' : '')));
+  window.addEventListener('unhandledrejection', (e) => showErr('Error: ' + ((e.reason && (e.reason.message || e.reason.code)) || e.reason)));
+
+  // ---------- Claude plumbing ----------
+  let sampleFn = null, tts = null, dictation = null;
+  function say(text, voice) {
+    if (!tts || !soundOn || !text) return;
+    try { tts.speak(String(text).slice(0, 300), { voice: voice || 'buttery', rate: 1.02 }).catch(() => {}); } catch (e) {}
+  }
+  function hush() { try { if (tts) tts.stop(); } catch (e) {} }
+
+  // ---------- Rule specs (what Claude is allowed to invent) ----------
+  // Claude never sends code. It fills in this fixed menu, and every value is clamped here.
+  const MODES = ['drift', 'orbit', 'swarm', 'gravity', 'waltz', 'magnet', 'flee', 'rain', 'pulse', 'zigzag'];
+  const MODE_LABEL = {
+    drift: 'Seeds drift freely', orbit: 'Seeds circle the garden', swarm: 'Seeds flock together',
+    gravity: 'Gravity pulls seeds down', waltz: 'Seeds waltz in pairs', magnet: 'Seeds chase your cursor',
+    flee: 'Seeds flee your cursor', rain: 'Seeds fall like rain', pulse: 'Seeds surge and stall', zigzag: 'Seeds zigzag'
+  };
+  const DEFAULT_POP = ['Nice', 'Sweet', 'Wow', 'Superbloom', 'Legendary', 'Impossible'];
+  const MILE_KEYS = [5, 10, 15, 25, 40, 60];
+
+  function cleanSpec(r) {
+    r = r && typeof r === 'object' ? r : {};
+    const str = (v, max, d) => (typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ').slice(0, max) : d);
+    const num = (v, a, b, d) => (Number.isFinite(+v) && v !== null && v !== '' ? clamp(+v, a, b) : d);
+    const isHex = (v) => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v);
+    const dark = (h) => { let c = hex(h), i = 0; while (lum(c) > 0.2 && i++ < 10) c = mixc(c, BLACK, 0.2); return c; };
+    const bright = (h) => { let c = hex(h), i = 0; while (lum(c) < 0.42 && i++ < 10) c = mixc(c, WHITE, 0.2); return c; };
+    const dp = ['#ff6b9a', '#ffb347', '#7df9ff', '#c792ff', '#ff8a5b'];
+    const palIn = Array.isArray(r.palette) ? r.palette.filter(isHex).slice(0, 5) : [];
+    while (palIn.length < 5) palIn.push(dp[palIn.length]);
+    const bgIn = Array.isArray(r.bg) ? r.bg.filter(isHex).slice(0, 2) : [];
+    while (bgIn.length < 2) bgIn.push(['#1b1245', '#4a1f66'][bgIn.length]);
+    let groups = (Array.isArray(r.groups) ? r.groups : []).filter((g) => g && MODES.includes(g.mode)).slice(0, 3)
+      .map((g) => ({ mode: g.mode, share: num(g.share, 0.05, 1, 0.5), strength: num(g.strength, 0.1, 1, 0.5) }));
+    if (!groups.length) groups = [{ mode: 'drift', share: 1, strength: 0.5 }];
+    const tot = groups.reduce((a, g) => a + g.share, 0);
+    groups.forEach((g) => { g.share /= tot; });
+    const sp = r.specials && typeof r.specials === 'object' ? r.specials : {};
+    const wind = r.wind && typeof r.wind === 'object' ? r.wind : {};
+    const pw = Array.isArray(r.popwords) ? r.popwords.map((w) => str(w, 14, '')).filter(Boolean).slice(0, 6) : [];
+    while (pw.length < 6) pw.push(DEFAULT_POP[pw.length]);
+    const palRgb = palIn.map(bright);
+    return {
+      name: str(r.name, 28, 'Unnamed Garden'),
+      tagline: str(r.tagline, 80, ''),
+      intro: str(r.intro, 140, ''),
+      taunt: str(r.taunt, 110, ''),
+      reactionClear: str(r.reactionClear, 110, ''),
+      reactionFail: str(r.reactionFail, 110, ''),
+      seedName: str(r.seedName, 14, 'seed').toLowerCase(),
+      bg: bgIn.map(dark),
+      palette: palRgb,
+      groups,
+      wind: { x: num(wind.x, -1, 1, 0), y: num(wind.y, -1, 1, 0) },
+      countMul: num(r.countMul, 0.7, 1.3, 1),
+      speedMul: num(r.speedMul, 0.5, 1.8, 1),
+      reach: num(r.reach, 0.75, 1.35, 1),
+      hold: num(r.hold, 0.6, 1.4, 1),
+      petals: Math.round(num(r.petals, 5, 12, 8)),
+      spin: num(r.spin, -1, 1, 0.5),
+      specials: {
+        gold: Math.round(num(sp.gold, 0, 3, 1)),
+        giant: Math.round(num(sp.giant, 0, 3, 1)),
+        splitter: Math.round(num(sp.splitter, 0, 3, 0))
+      },
+      popwords: pw
+    };
+  }
+
+  function specWorld(sp) {
+    return { name: sp.name, bg: sp.bg, pal: sp.palette, palHex: sp.palette.map(toHex) };
+  }
+
+  const SCHEMA = [
+    '{',
+    ' "name": "2-3 word world name",',
+    ' "tagline": "max 70 chars",',
+    ' "intro": "one narrator sentence, max 120 chars",',
+    ' "taunt": "line shown when the level starts, max 90 chars",',
+    ' "reactionClear": "line if the player clears it, max 90 chars",',
+    ' "reactionFail": "line if the player fails it, max 90 chars",',
+    ' "seedName": "singular noun for the seeds, e.g. moth, lantern, spark",',
+    ' "bg": ["#dark hex", "#dark hex"],',
+    ' "palette": ["#bright hex" x5],',
+    ' "groups": [{"mode": "drift|orbit|swarm|gravity|waltz|magnet|flee|rain|pulse|zigzag", "share": 0-1, "strength": 0-1}] (1 to 3 groups),',
+    ' "wind": {"x": -1..1, "y": -1..1},',
+    ' "countMul": 0.7-1.3, "speedMul": 0.5-1.8,',
+    ' "reach": 0.75-1.35 (bloom size), "hold": 0.6-1.4 (bloom lifetime), "petals": 5-12, "spin": -1..1,',
+    ' "specials": {"gold": 0-3, "giant": 0-3, "splitter": 0-3},',
+    ' "popwords": ["6 short exclamations, rising in excitement, max 12 chars each, themed to the world"]',
+    '}'
+  ].join('\n');
+  const MODE_HELP = 'Modes: drift=free float; orbit=whole field spins like a galaxy; swarm=flocking; gravity=falls and bounces; waltz=seeds orbit each other in pairs; magnet=seeds are pulled toward the player\'s cursor; flee=seeds run from the cursor; rain=seeds fall from the top; pulse=seeds surge and stall; zigzag=seeds weave side to side. Splitter seeds burst into extra blooms. Keep it playable: reach below 0.9 only with high countMul.';
+
+  function wishPrompt(wish) {
+    return 'You design worlds for Chain Bloom, a chain-reaction game where glowing seeds float around and the player releases one bloom that sets off every seed it touches.\n' +
+      'A player made this wish: "' + wish.replace(/"/g, "'") + '".\n' +
+      'Invent a world that makes the wish literally true in how the seeds MOVE and how the blooms behave, not just in colors. Be surprising and specific.\n' +
+      MODE_HELP + '\nRespond with ONLY JSON in this shape:\n' + SCHEMA;
+  }
+  function mindPrompt(L, tap, history) {
+    return 'You are the Garden Mind: a theatrical, mischievous AI living inside Chain Bloom, a chain-reaction game where glowing seeds float and the player releases one bloom that sets off every seed it touches. You design each level to outwit THIS player. Be witty, short and never cruel.\n' +
+      'Design level ' + L + '. ' + (history.length ? 'Their past levels (aim x,y are 0..1 across the field; wait = seconds before tapping; reach = seeds under their bloom): ' + JSON.stringify(history) + '. ' : 'You have not seen them play yet: introduce yourself. ') +
+      (tap ? 'Their tap on the level before this one: ' + JSON.stringify(tap) + '. ' : '') +
+      'Exploit habits fairly: centre-tappers get seeds that flee or orbit the centre, patient waiters get pulse or rain, edge-huggers get magnet, and so on. Mention what you noticed in taunt or the reactions. Also reactionClear and reactionFail are about the level you are designing (L' + L + ').\n' +
+      MODE_HELP + '\nRespond with ONLY JSON in this shape:\n' + SCHEMA;
+  }
+
+  // Offline fallback: builds a world from keywords when Claude is not reachable in this view.
+  const KEYWORDS = [
+    [/waltz|danc|ballroom|pair|couple|party/, 'waltz'], [/shy|flee|run|scared|afraid|hate|avoid|ghost|haunt/, 'flee'],
+    [/rain|storm|fall|snow|drip|drizzle/, 'rain'], [/galaxy|spin|orbit|planet|space|carousel|circle|whirl|star|moon/, 'orbit'],
+    [/bounc|candy|ball|gravity|heavy|drop|jump|toy/, 'gravity'], [/swarm|bee|flock|bird|school|fish|herd|bug|moth/, 'swarm'],
+    [/magnet|follow|chase|curious|friend|pet|cat|dog|love/, 'magnet'], [/pulse|heart|breath|beat|tide|sleep|slow|dream/, 'pulse'],
+    [/snake|zig|wiggle|dizzy|river|water|sea|ocean|wave|wind/, 'zigzag']
+  ];
+  function localWish(wish) {
+    const w = wish.toLowerCase();
+    let groups = KEYWORDS.filter(([re]) => re.test(w)).map(([, m]) => m).slice(0, 3);
+    if (!groups.length) groups = [MODES[Math.floor(rand(MODES.length))]];
+    const pw = /sea|water|ocean|river|lagoon|fish/.test(w) ? 1 : /fire|ember|desert|sun|lava|candy/.test(w) ? 2 : /space|galaxy|aurora|ice|snow|star/.test(w) ? 3 : 0;
+    const base = WORLDS[pw];
+    const stop = new Set(['a', 'an', 'the', 'of', 'in', 'on', 'at', 'where', 'that', 'with', 'and', 'to', 'for', 'my', 'is', 'are', 'it', 'its', 'like', 'your', 'you']);
+    const words = wish.replace(/[^\w\s'-]/g, '').split(/\s+/).filter((x) => x && !stop.has(x.toLowerCase())).slice(0, 3);
+    const name = words.map((x) => x[0].toUpperCase() + x.slice(1)).join(' ').slice(0, 28) || 'Wish Garden';
+    return {
+      name, tagline: 'Built from the words in your wish.',
+      intro: 'Claude is not connected in this view, so this world was built from keywords in your wish.',
+      taunt: 'Offline mode. The rules come from your keywords.', reactionClear: 'Cleared.', reactionFail: 'Not this time.',
+      seedName: 'firefly', bg: base.bg.map(toHex), palette: base.palHex,
+      groups: groups.map((m) => ({ mode: m, share: 1 / groups.length, strength: 0.6 })),
+      wind: /wind|storm|breeze|gale/.test(w) ? { x: 0.6, y: 0.1 } : { x: 0, y: 0 },
+      countMul: 1.05, speedMul: 1.1, reach: 1.05, hold: 1, petals: 6 + Math.floor(rand(5)), spin: rand(-1, 1),
+      specials: { gold: 2, giant: 1, splitter: /split|burst|pop|firework/.test(w) ? 3 : 1 },
+      popwords: DEFAULT_POP
+    };
+  }
+  function aiStatus(live) {
+    $('aiLabel').textContent = live ? 'Claude plays along, live' : 'Offline mode: Claude is not connected in this view';
+    $('aiLabel').dataset.live = live ? '1' : '0';
+  }
+
+  const LOCAL = [
+    { name: 'Carousel Hour', groups: [{ mode: 'orbit', share: 1, strength: 0.6 }], taunt: 'Round and round. Try to keep up.', reactionClear: 'Lucky spin.', reactionFail: 'Dizzy yet?' },
+    { name: 'Shy Garden', groups: [{ mode: 'flee', share: 0.7, strength: 0.5 }, { mode: 'drift', share: 0.3, strength: 0.4 }], taunt: 'They do not like you very much.', reactionClear: 'Hm. You sneaked up on them.', reactionFail: 'They saw you coming.' },
+    { name: 'Slow Rain', groups: [{ mode: 'rain', share: 1, strength: 0.5 }], taunt: 'It is raining fireflies. Mind the puddles.', reactionClear: 'Well timed.', reactionFail: 'Soaked.' },
+    { name: 'Pair Dance', groups: [{ mode: 'waltz', share: 1, strength: 0.6 }], taunt: 'Everyone brought a partner but you.', reactionClear: 'You cut in nicely.', reactionFail: 'You stepped on toes.' },
+    { name: 'Heavy Night', groups: [{ mode: 'gravity', share: 1, strength: 0.5 }], taunt: 'Gravity called. It wants a word.', reactionClear: 'Gravity forgives you.', reactionFail: 'What goes down stays down.' }
+  ];
+  const localMind = (L) => { const sp = cleanSpec(Object.assign({}, LOCAL[Math.floor(rand(LOCAL.length))], { palette: worldOf(L).palHex, bg: worldOf(L).bg.map(toHex) })); sp.level = L; return sp; };
+
+  // ---------- Game state ----------
+  let W = 0, H = 0, DPR = 1, topInset = 0, unit = 700, maxR = 56, seedR = 5.5;
+  let mode = 'title'; // title | wish | dream | reveal | ready | blooming | settling | result | over
+  let runMode = 'classic'; // classic | wish | mind
+  let spec = null;
+  let level = 1, score = 0, tries = 3, bestAtStart = 0, shownScore = 0;
+  let cfg = { n: 0, need: 0, s2: 0, s3: 0 };
+  let bloomed = 0, chainDepth = 0, settleT = 0, goldHit = 0;
+  let seeds = [], blooms = [], particles = [], pops = [], dust = [], blobs = [];
+  let clock = 0, demoT = 0, refillT = 0, shake = 0, timeScale = 1, slowT = 0, readyAt = 0;
+  const aim = { x: 0, y: 0, down: false, hover: false, touch: false };
+  let resultAction = null, resultToken = 0, dreamToken = 0, dreamTimer = 0;
+  let mindSpecs = {}, mindPending = {}, mindHistory = [], lastShot = null;
+  const sprites = {};
+
+  const idle = () => mode === 'title' || mode === 'wish' || mode === 'dream' || mode === 'reveal';
+  const SCREEN_OF = { title: 'screenTitle', wish: 'screenWish', dream: 'screenDream', reveal: 'screenReveal', result: 'screenResult', over: 'screenResult' };
+  function setMode(m) {
+    mode = m;
+    document.body.dataset.mode = m;
+    for (const id of ['screenTitle', 'screenWish', 'screenDream', 'screenReveal', 'screenResult']) $(id).hidden = SCREEN_OF[m] !== id;
+    if (m !== 'ready') hideBanner();
+  }
+  function showBanner(html) { $('banner').innerHTML = html; $('banner').classList.add('on'); }
+  function hideBanner() { $('banner').classList.remove('on'); }
+  let introTimer = 0;
+  function showIntro(small, name) {
+    $('introSmall').textContent = small; $('introName').textContent = name;
+    $('intro').classList.add('show');
+    clearTimeout(introTimer);
+    introTimer = setTimeout(() => $('intro').classList.remove('show'), 2000);
+  }
+
+  // ---------- Sprites ----------
+  function makeSprite(col) {
+    const s = 64, c = document.createElement('canvas');
+    c.width = c.height = s * 2;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(s, s, 0, s, s, s);
+    gr.addColorStop(0, rgba(WHITE, 1));
+    gr.addColorStop(0.1, rgba(mixc(col, WHITE, 0.55), 0.95));
+    gr.addColorStop(0.32, rgba(col, 0.32));
+    gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.fillRect(0, 0, s * 2, s * 2);
+    return c;
+  }
+  sprites.n = makeSprite([255, 226, 160]);
+  sprites.gold = makeSprite([255, 210, 63]);
+  sprites.giant = makeSprite([125, 249, 255]);
+  sprites.splitter = makeSprite([255, 120, 220]);
+  const KIND_COL = { gold: '#ffd23f', giant: '#7df9ff', splitter: '#ff78dc' };
+
+  // ---------- Sizing ----------
+  function resize() {
+    W = Math.max(120, Math.floor(window.innerWidth));
+    H = Math.max(120, Math.floor(window.innerHeight));
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    topInset = idle() ? 0 : Math.round($('hud').getBoundingClientRect().bottom + 10);
+    const ph = Math.max(80, H - topInset);
+    unit = Math.sqrt(W * ph);
+    // Reach scales with the play area so a chain plays the same on a phone and a big monitor.
+    maxR = clamp(unit * 0.11, 38, 150);
+    seedR = clamp(unit * 0.0075, 4.5, 9);
+    for (const s of seeds) {
+      s.x = clamp(s.x, s.r, W - s.r);
+      s.y = clamp(s.y, topInset + s.r, H - s.r);
+    }
+    if (!aim.x) { aim.x = W / 2; aim.y = topInset + ph / 2; }
+    if (!dust.length) makeAtmosphere();
+    draw();
+  }
+  const reachR = () => maxR * (spec ? spec.reach : 1);
+
+  function makeAtmosphere() {
+    dust = [];
+    for (let i = 0; i < 70; i++) dust.push({ x: rand(W), y: rand(H), z: rand(0.25, 1), vx: rand(-6, 6), vy: rand(-12, -3), tw: rand(TAU) });
+    blobs = [];
+    for (let i = 0; i < 4; i++) blobs.push({ x: rand(W), y: rand(H), r: rand(0.25, 0.45), vx: rand(-8, 8), vy: rand(-6, 6), c: i });
+  }
+
+  // ---------- Levels ----------
+  const NEED_CURVE = [[1, 0.11], [2, 0.136], [3, 0.154], [4, 0.167], [5, 0.205], [6, 0.21],
+                      [8, 0.37], [10, 0.55], [12, 0.73], [14, 0.90], [16, 0.95], [20, 0.96]];
+  function needFraction(L) {
+    if (L >= 20) return 0.96;
+    for (let i = 1; i < NEED_CURVE.length; i++) {
+      if (L <= NEED_CURVE[i][0]) {
+        const [l0, f0] = NEED_CURVE[i - 1], [l1, f1] = NEED_CURVE[i];
+        return f0 + ((f1 - f0) * (L - l0)) / (l1 - l0);
+      }
+    }
+    return 0.96;
+  }
+  function levelConfig(L) {
+    let n = Math.min(14 + L * 4, 80);
+    let frac = needFraction(L);
+    if (spec) {
+      // Invented rules shift the odds a little, so the target moves with them.
+      n = clamp(Math.round(n * spec.countMul), 8, 90);
+      frac = clamp(frac * (1 + (spec.reach - 1) * 0.6) * 0.93, 0.06, 0.97);
+    }
+    const need = Math.max(2, Math.round(n * frac));
+    const s2 = Math.min(n, need + Math.max(1, Math.ceil(0.25 * (n - need))));
+    const s3 = Math.min(n, Math.max(s2 + 1, need + Math.max(2, Math.ceil(0.6 * (n - need)))));
+    return { n, need, s2, s3 };
+  }
+
+  function applyGroup(s, g) {
+    s.mode = g.mode; s.k = g.strength; s.dir = Math.random() < 0.5 ? -1 : 1;
+  }
+  function pickGroup() {
+    let t = Math.random();
+    for (const g of spec.groups) { t -= g.share; if (t <= 0) return g; }
+    return spec.groups[spec.groups.length - 1];
+  }
+
+  function makeSeeds(n, L) {
+    seeds = [];
+    const ph = H - topInset;
+    const base = (28 + Math.min(L, 15) * 2.2) * (unit / 700) * (reduce && idle() ? 0.4 : 1) * (spec ? spec.speedMul : 1);
+    for (let i = 0; i < n; i++) {
+      const a = rand(TAU), sp = base * rand(0.6, 1.5);
+      seeds.push({
+        x: rand(seedR * 2, W - seedR * 2),
+        y: topInset + rand(seedR * 2, ph - seedR * 2),
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, sp0: sp,
+        r: seedR * rand(0.9, 1.25), phase: rand(TAU),
+        kind: 'n', age: -rand(0, 0.35), mode: 'drift', k: 0.5, dir: 1, partner: null, pid: 0
+      });
+    }
+    if (spec) {
+      // hand each seed a rule, keeping the shares Claude asked for
+      const order = seeds.map((_, i) => i).sort(() => Math.random() - 0.5);
+      let cursor = 0;
+      spec.groups.forEach((g, gi) => {
+        const cnt = gi === spec.groups.length - 1 ? n - cursor : Math.round(g.share * n);
+        for (let i = 0; i < cnt && cursor < n; i++, cursor++) applyGroup(seeds[order[cursor]], g);
+      });
+      const w = seeds.filter((s) => s.mode === 'waltz');
+      for (let i = 0; i + 1 < w.length; i += 2) {
+        const a = w[i], b = w[i + 1], ang = rand(TAU), d = seedR * 9;
+        a.partner = b; b.partner = a; a.pid = i; b.pid = i + 1;
+        b.x = clamp(a.x + Math.cos(ang) * d, b.r, W - b.r);
+        b.y = clamp(a.y + Math.sin(ang) * d, topInset + b.r, H - b.r);
+        a.vx = b.vx = (a.vx + b.vx) / 2; a.vy = b.vy = (a.vy + b.vy) / 2;
+      }
+      for (const s of w) if (!s.partner) s.mode = 'drift';
+    }
+    if (idle() && !spec) return;
+    const pick = (k, count) => {
+      for (let i = 0; i < count; i++) {
+        const s = seeds[Math.floor(rand(seeds.length))];
+        if (s.kind === 'n') { s.kind = k; s.r *= k === 'giant' ? 1.6 : 1.15; }
+      }
+    };
+    if (spec) {
+      pick('gold', spec.specials.gold); pick('giant', spec.specials.giant); pick('splitter', spec.specials.splitter);
+    } else {
+      if (L >= 3) pick('gold', 1 + (L >= 8 ? 1 : 0) + (L >= 14 ? 1 : 0));
+      if (L >= 4) pick('giant', 1 + (L >= 10 ? 1 : 0));
+    }
+  }
+
+  function edgeSeed() {
+    const side = Math.floor(rand(4));
+    const sp = 34 * (unit / 700) * rand(0.7, 1.4) * (spec ? spec.speedMul : 1);
+    let x, y, a;
+    if (side === 0) { x = seedR; y = rand(H); a = rand(-0.9, 0.9); }
+    else if (side === 1) { x = W - seedR; y = rand(H); a = Math.PI + rand(-0.9, 0.9); }
+    else if (side === 2) { x = rand(W); y = seedR; a = Math.PI / 2 + rand(-0.9, 0.9); }
+    else { x = rand(W); y = H - seedR; a = -Math.PI / 2 + rand(-0.9, 0.9); }
+    const s = { x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, sp0: sp, r: seedR * rand(0.9, 1.25), phase: rand(TAU), kind: 'n', age: 0, mode: 'drift', k: 0.5, dir: 1, partner: null, pid: 0 };
+    if (spec) { const g = pickGroup(); if (g.mode !== 'waltz') applyGroup(s, g); }
+    seeds.push(s);
+  }
+
+  function setWorld(L) {
+    const w = spec ? specWorld(spec) : worldOf(L);
+    const changed = w.name !== world.name;
+    world = w; pal = w.pal;
+    applyWorldCss();
+    return changed;
+  }
+
+  function popWord(n) { const i = MILE_KEYS.indexOf(n); return i < 0 ? null : (spec ? spec.popwords[i] : DEFAULT_POP[i]); }
+
+  function toTitle() {
+    runMode = 'classic'; spec = null; hush();
+    level = 1; cfg = { n: 0, need: 0, s2: 0, s3: 0 }; bloomed = 0; chainDepth = 0;
+    blooms = []; particles = []; pops = [];
+    setWorld(1);
+    setMode('title');
+    resize();
+    makeSeeds(24, 3);
+    demoT = 0;
+    $('bestLine').innerHTML = best > 0 ? 'Best <b>' + best.toLocaleString() + '</b>' : '';
+    updateHud();
+  }
+
+  function startRun() {
+    score = 0; shownScore = 0; tries = 3; level = 1;
+    bestAtStart = best;
+    startLevel();
+  }
+
+  function startLevel() {
+    if (runMode === 'mind') spec = mindSpecs[level] || spec || localMind(level);
+    cfg = levelConfig(level);
+    blooms = []; particles = []; pops = [];
+    bloomed = 0; chainDepth = 0; goldHit = 0; timeScale = 1; slowT = 0;
+    const newWorld = setWorld(level);
+    setMode('ready');
+    resize(); // the HUD is visible now, so measure the play area again before placing seeds
+    makeSeeds(cfg.n, level);
+    setMarkers();
+    readyAt = clock;
+    const noun = spec ? spec.seedName : 'seed';
+    if (runMode === 'mind') {
+      showIntro('Level ' + level, spec.name);
+      showBanner((spec.taunt ? '<em>' + esc(spec.taunt) + '</em> ' : '') + 'Need <b>' + cfg.need + '</b> of ' + cfg.n + ' ' + esc(noun) + 's.');
+      say(spec.taunt, 'glassy');
+    } else if (runMode === 'wish') {
+      if (level === 1) showIntro(spec.name, spec.tagline);
+      showBanner(level === 1
+        ? 'Press and hold to <b>slow time and aim</b>. Need <b>' + cfg.need + '</b> of ' + cfg.n + ' ' + esc(noun) + 's.'
+        : 'Need <b>' + cfg.need + '</b> of ' + cfg.n + ' ' + esc(noun) + 's.');
+    } else {
+      if (newWorld || level === 1 || (level - 1) % 4 === 0) showIntro('World ' + (Math.floor((level - 1) / 4) + 1), world.name);
+      showBanner(level === 1
+        ? 'Press and hold to <b>slow time and aim</b>. Release to bloom. Need <b>' + cfg.need + '</b> of ' + cfg.n + ' seeds.'
+        : 'Need <b>' + cfg.need + '</b> of ' + cfg.n + ' seeds.' + (level >= 3 ? ' Gold seeds pay triple.' : ''));
+    }
+    updateHud();
+    canvas.focus({ preventScroll: true });
+  }
+
+  // ---------- HUD ----------
+  const dispInt = (v) => Math.round(v).toLocaleString();
+  function setMarkers() {
+    const n = cfg.n || 1;
+    $('mkNeed').style.left = (cfg.need / n) * 100 + '%';
+    $('mk2').style.left = (cfg.s2 / n) * 100 + '%';
+    $('mk3').style.left = (cfg.s3 / n) * 100 + '%';
+  }
+  function updateHud() {
+    $('wName').textContent = world.name;
+    $('hudLevel').textContent = level;
+    $('hudCount').textContent = bloomed;
+    $('hudNeed').textContent = cfg.need;
+    $('hudSeeds').textContent = cfg.n;
+    $('trackFill').style.width = (cfg.n ? clamp(bloomed / cfg.n, 0, 1) * 100 : 0) + '%';
+    $('mk2').classList.toggle('on', cfg.s2 > 0 && bloomed >= cfg.s2);
+    $('mk3').classList.toggle('on', cfg.s3 > 0 && bloomed >= cfg.s3);
+    const total = Math.max(3, tries);
+    let html = '';
+    for (let i = 0; i < total; i++) html += '<i' + (i < tries ? '' : ' class="lost"') + '></i>';
+    $('hudTries').innerHTML = html;
+    $('hudTries').setAttribute('aria-label', tries + (tries === 1 ? ' try left' : ' tries left'));
+  }
+
+  // ---------- Blooms ----------
+  function addPop(x, y, text, size, col, life) {
+    pops.push({ x, y: clamp(y, topInset + 20, H - 20), text, size, col, age: 0, life: life || 0.9 });
+  }
+
+  function spawnBloom(x, y, gen, silent, kind) {
+    const col = pal[gen % pal.length];
+    const b = {
+      x, y, gen, silent, col, kind,
+      age: 0, r: 0, maxR: reachR() * (kind === 'giant' ? 1.45 : kind === 'mini' ? 0.6 : 1),
+      rot: rand(TAU), spin: rand(-0.6, 0.6) * (spec ? 0.4 + 1.6 * Math.abs(spec.spin) : 1),
+      tGrow: 0.42, tHold: 1.9 * (spec ? spec.hold : 1), tShrink: 0.55,
+      petals: spec ? spec.petals : 8
+    };
+    blooms.push(b);
+    let pingIndex = gen;
+    if (gen > 0 && !idle()) {
+      bloomed++;
+      chainDepth = Math.max(chainDepth, gen);
+      const mult = kind === 'gold' ? 3 : 1;
+      const pts = 10 * bloomed * mult;
+      score += pts;
+      if (kind === 'gold') { goldHit++; addPop(x, y - 14, '+' + pts, 22, [255, 210, 63], 1.2); }
+      else addPop(x, y - 10, '+' + pts, 15, WHITE, 0.8);
+      pingIndex = bloomed;
+      if (!reduce) shake = Math.min(14, shake + 1.4 + (kind === 'giant' ? 3 : 0));
+      const word = popWord(bloomed);
+      if (word) {
+        addPop(x, y - 46, word + '!', 40 + Math.min(bloomed, 60) * 0.35, mixc(col, WHITE, 0.35), 1.3);
+        if (!reduce) { slowT = 0.55; shake = Math.min(18, shake + 6); }
+        buzz(25);
+      }
+      updateHud();
+    }
+    if (!silent) ping(pingIndex, gen === 0);
+    if (!reduce && particles.length < 500) {
+      const sparks = kind === 'gold' ? 26 : 9;
+      for (let i = 0; i < sparks; i++) {
+        const a = rand(TAU), sp = rand(70, kind === 'gold' ? 280 : 190);
+        particles.push({ t: 's', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, age: 0, life: rand(0.4, 0.8), r: rand(1.6, 3.2), col: kind === 'gold' ? [255, 210, 63] : mixc(col, WHITE, 0.3), rot: 0, vr: 0 });
+      }
+      for (let i = 0; i < 4; i++) {
+        const a = rand(TAU), sp = rand(30, 110);
+        particles.push({ t: 'p', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 20, age: 0, life: rand(1, 1.8), r: rand(4, 7), col, rot: rand(TAU), vr: rand(-4, 4) });
+      }
+    }
+    if (kind === 'splitter') {
+      for (let i = 0; i < 2; i++) {
+        const a = rand(TAU), d = reachR() * 0.55;
+        spawnBloom(clamp(x + Math.cos(a) * d, 0, W), clamp(y + Math.sin(a) * d, topInset, H), gen + 1, silent, 'mini');
+      }
+    }
+  }
+
+  function bloomRadius(b) {
+    const a = b.age;
+    if (a < b.tGrow) { const t = a / b.tGrow; return b.maxR * (1 - Math.pow(1 - t, 3)); }
+    if (a < b.tGrow + b.tHold) return b.maxR * (reduce ? 1 : 1 + 0.02 * Math.sin(a * 9));
+    const t = (a - b.tGrow - b.tHold) / b.tShrink;
+    return b.maxR * (1 - t * t);
+  }
+
+  function fire(x, y) {
+    ensureAudio();
+    x = clamp(x, 0, W); y = clamp(y, idle() ? 0 : topInset, H);
+    if (idle()) { whoosh(); spawnBloom(x, y, 0, false, 'n'); return; }
+    if (mode !== 'ready') return;
+    const ph = H - topInset;
+    let inReach = 0;
+    for (const s of seeds) if (Math.hypot(s.x - x, s.y - y) <= reachR() + s.r) inReach++;
+    lastShot = { aim: [+(x / W).toFixed(2), +clamp((y - topInset) / ph, 0, 1).toFixed(2)], waitS: +(clock - readyAt).toFixed(1), reach: inReach };
+    if (runMode === 'mind' && !mindSpecs[level + 1] && !mindPending[level + 1]) mindRequest(level + 1, lastShot);
+    setMode('blooming');
+    whoosh();
+    if (!reduce) shake = Math.max(shake, 5);
+    spawnBloom(x, y, 0, false, 'n');
+  }
+
+  // ---------- Garden Mind (Claude designs each level) ----------
+  function mindRequest(L, tap) {
+    const p = (async () => {
+      if (!sampleFn) return localMind(L);
+      try {
+        const raw = await sampleFn.json(mindPrompt(L, tap, mindHistory.slice(-4)), { modelTier: 'quick', cache: false });
+        const sp = cleanSpec(raw);
+        sp.level = L;
+        return sp;
+      } catch (e) { showErr('Claude could not be reached (' + ((e && (e.code || e.message)) || 'unknown') + '). Using the Garden Mind\'s built-in tricks.'); return localMind(L); }
+    })();
+    mindPending[L] = p;
+    p.then((sp) => { mindSpecs[L] = sp; delete mindPending[L]; });
+    return p;
+  }
+
+  async function startMindRun() {
+    ensureAudio(); hush();
+    runMode = 'mind'; mindSpecs = {}; mindPending = {}; mindHistory = []; lastShot = null; spec = null;
+    const tok = ++dreamToken;
+    setMode('dream');
+    startDream(['The Garden Mind stirs…', 'It is studying the floor plan…', 'It is writing your first trap…']);
+    const sp = await mindRequest(1, null);
+    if (tok !== dreamToken || mode !== 'dream') return;
+    spec = sp;
+    stopDream();
+    startRun();
+  }
+
+  // ---------- Wish worlds ----------
+  const WISH_IDEAS = [
+    'a haunted ballroom where fireflies waltz in pairs',
+    'a shy garden that runs from your cursor',
+    'a tiny galaxy that spins around a black hole',
+    'a thunderstorm at sea with seeds raining sideways',
+    'a candy factory where everything bounces',
+    'a library at night where the lanterns drift like moths'
+  ];
+  (function buildChips() {
+    for (const w of WISH_IDEAS) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip'; b.textContent = w;
+      b.addEventListener('click', () => { $('wishText').value = w; $('wishText').focus(); });
+      $('wishChips').appendChild(b);
+    }
+  })();
+
+  function startDream(phrases) {
+    let i = 0;
+    $('dreamText').textContent = phrases[0];
+    clearInterval(dreamTimer);
+    dreamTimer = setInterval(() => { i = (i + 1) % phrases.length; $('dreamText').textContent = phrases[i]; }, 1700);
+  }
+  function stopDream() { clearInterval(dreamTimer); }
+
+  function openWish() {
+    runMode = 'classic'; spec = null; hush();
+    setWorld(1); setMode('wish'); $('wishErr').textContent = '';
+    setTimeout(() => { try { $('wishText').focus({ preventScroll: true }); } catch (e) {} }, 50);
+  }
+
+  async function inventWorld() {
+    const wish = $('wishText').value.trim();
+    if (wish.length < 3) { $('wishErr').textContent = 'Describe a place first, even in a few words.'; return; }
+    ensureAudio(); stopListening();
+    const tok = ++dreamToken;
+    setMode('dream');
+    startDream(sampleFn
+      ? ['Listening to your wish…', 'Choosing colors…', 'Teaching the seeds to move…', 'Writing the rules of physics…', 'Planting fireflies…']
+      : ['Reading your wish…', 'Picking the rules…']);
+    let raw = null, offline = false;
+    if (sampleFn) {
+      try { raw = await sampleFn.json(wishPrompt(wish), { modelTier: 'default', cache: false }); }
+      catch (e) { offline = true; showErr('Claude could not be reached (' + ((e && (e.code || e.message)) || 'unknown') + '). Built this world from keywords instead.'); }
+    } else offline = true;
+    if (tok !== dreamToken || mode !== 'dream') return;
+    if (offline || !raw) { await new Promise((r) => setTimeout(r, 700)); if (tok !== dreamToken || mode !== 'dream') return; raw = localWish(wish); offline = true; }
+    stopDream();
+    spec = cleanSpec(raw);
+    spec.wish = wish;
+    showReveal();
+  }
+
+  function rulesOf(sp) {
+    const out = [];
+    for (const g of sp.groups) out.push((sp.groups.length > 1 ? Math.round(g.share * 100) + '%: ' : '') + MODE_LABEL[g.mode]);
+    if (Math.abs(sp.wind.x) > 0.3 || Math.abs(sp.wind.y) > 0.3) out.push('Wind blows ' + (Math.abs(sp.wind.x) > Math.abs(sp.wind.y) ? (sp.wind.x > 0 ? 'east' : 'west') : (sp.wind.y > 0 ? 'south' : 'north')));
+    if (sp.reach >= 1.15) out.push('Huge blooms'); else if (sp.reach <= 0.9) out.push('Tiny blooms');
+    if (sp.hold >= 1.2) out.push('Long-lived blooms'); else if (sp.hold <= 0.75) out.push('Fleeting blooms');
+    if (sp.speedMul >= 1.35) out.push('Fast ' + sp.seedName + 's'); else if (sp.speedMul <= 0.7) out.push('Slow ' + sp.seedName + 's');
+    if (sp.specials.gold) out.push(sp.specials.gold + ' gold ' + sp.seedName + (sp.specials.gold > 1 ? 's' : ''));
+    if (sp.specials.splitter) out.push(sp.specials.splitter + ' splitter' + (sp.specials.splitter > 1 ? 's' : ''));
+    if (sp.specials.giant) out.push(sp.specials.giant + ' giant' + (sp.specials.giant > 1 ? 's' : ''));
+    return out;
+  }
+
+  function showReveal() {
+    runMode = 'wish';
+    setWorld(1);
+    setMode('reveal');
+    resize();
+    blooms = []; particles = []; pops = [];
+    makeSeeds(24, 3);
+    $('revName').textContent = spec.name;
+    $('revTag').textContent = spec.tagline;
+    $('revIntro').textContent = spec.intro;
+    $('revIntro').hidden = !spec.intro;
+    const ul = $('revRules'); ul.innerHTML = '';
+    for (const r of rulesOf(spec)) { const li = document.createElement('li'); li.textContent = r; ul.appendChild(li); }
+    say((spec.name + '. ' + (spec.intro || spec.tagline)).trim(), 'buttery');
+    setTimeout(() => { try { $('revGo').focus({ preventScroll: true }); } catch (e) {} }, 80);
+  }
+
+  // dictation for spoken wishes
+  function stopListening() { try { if (dictation) dictation.stop(); } catch (e) {} }
+  function wireDictation() {
+    dictation.onFinal(({ text }) => {
+      const t = $('wishText');
+      t.value = (t.value ? t.value.trim() + ' ' : '') + text.trim();
+      t.value = t.value.slice(0, 140);
+    });
+    dictation.onPartial(() => {});
+    dictation.onState(({ state }) => {
+      $('micBtn').classList.toggle('on', state === 'listening');
+      $('micBtn').setAttribute('aria-pressed', String(state === 'listening'));
+    });
+  }
+  $('micBtn').addEventListener('click', () => {
+    if (!dictation) return;
+    if ($('micBtn').classList.contains('on')) { stopListening(); return; }
+    hush();
+    dictation.start().catch(() => { $('wishErr').textContent = 'The microphone is not available. You can type your wish instead.'; });
+  });
+
+  // ---------- Level end ----------
+  const STAR = '<svg viewBox="0 0 24 24" fill="currentColor"%CLS%><path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.6 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z"/></svg>';
+  function countUp(el, from, to, dur) {
+    if (reduce || from === to) { el.textContent = dispInt(to); return; }
+    const t0 = performance.now();
+    (function step(now) {
+      const t = clamp((now - t0) / dur, 0, 1);
+      el.textContent = dispInt(from + (to - from) * (1 - Math.pow(1 - t, 3)));
+      if (t < 1) requestAnimationFrame(step);
+    })(t0);
+  }
+
+  function present(o) {
+    resultToken++;
+    $('resEyebrow').textContent = o.eyebrow;
+    $('resTitle').textContent = o.title;
+    let sh = '';
+    if (o.stars !== undefined) for (let i = 0; i < 3; i++) sh += STAR.replace('%CLS%', ' style="--i:' + i + '" class="' + (i < o.stars ? 'on' : '') + '"');
+    $('resStars').innerHTML = sh;
+    $('resStars').style.display = o.stars === undefined ? 'none' : 'flex';
+    const dl = $('resStats');
+    dl.innerHTML = '';
+    for (const [k, v, to] of o.stats) {
+      const d = document.createElement('div');
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = to === undefined ? v : '0';
+      d.appendChild(dt); d.appendChild(dd); dl.appendChild(d);
+      if (to !== undefined) countUp(dd, v, to, 900);
+    }
+    $('mind').hidden = !o.mind;
+    if (o.mind) { $('mindText').textContent = o.mind; say(o.mind, 'glassy'); }
+    $('resNote').innerHTML = o.note || '';
+    $('resBtn').disabled = false;
+    $('resBtn').textContent = o.btn;
+    resultAction = o.action;
+    setTimeout(() => { try { if (!$('resBtn').disabled) $('resBtn').focus({ preventScroll: true }); } catch (e) {} }, 60);
+  }
+
+  function confetti() {
+    if (reduce) return;
+    for (let i = 0; i < 90; i++) {
+      const col = pal[i % pal.length];
+      particles.push({ t: 'p', x: rand(W), y: -10 - rand(120), vx: rand(-40, 40), vy: rand(60, 200), age: 0, life: rand(2, 3.4), r: rand(4, 8), col, rot: rand(TAU), vr: rand(-6, 6) });
+    }
+  }
+
+  function restartRun() {
+    if (runMode === 'mind') startMindRun(); else startRun();
+  }
+
+  function finishLevel() {
+    const cleared = bloomed >= cfg.need;
+    const stars = bloomed >= cfg.s3 ? 3 : bloomed >= cfg.s2 ? 2 : cleared ? 1 : 0;
+    const stats = [['Bloomed', bloomed + ' of ' + cfg.n], ['Needed', String(cfg.need)], ['Chain depth', String(chainDepth)]];
+    const eyebrow = (runMode === 'classic' ? world.name : spec.name) + ' · Level ' + level;
+    const mindLine = runMode === 'mind' && spec ? (cleared ? spec.reactionClear : spec.reactionFail) : '';
+    if (runMode === 'mind' && lastShot) {
+      mindHistory.push({ level, world: spec.name, rules: spec.groups.map((g) => g.mode), need: cfg.need, bloomed, of: cfg.n, stars, aim: lastShot.aim, waitS: lastShot.waitS, reach: lastShot.reach });
+    }
+    if (cleared) {
+      const before = score;
+      const bonus = 100 * level * stars;
+      score += bonus;
+      let note = 'Star bonus <b>+' + bonus.toLocaleString() + '</b>.';
+      if (bloomed >= cfg.n) { score += 500; note += ' Superbloom bonus <b>+500</b>.'; }
+      if (goldHit > 0) note += ' ' + goldHit + ' gold seed' + (goldHit > 1 ? 's' : '') + ' popped.';
+      if (level % 4 === 0 && tries < 5) { tries++; note += ' <b>Extra try</b> earned.'; }
+      saveBest(); updateHud();
+      setMode('result');
+      sfxClear(); confetti(); buzz([30, 40, 30]);
+      const nextLevel = level + 1;
+      present({
+        eyebrow, title: ['Cleared.', 'Nice bloom.', 'Great chain.', 'Perfect.'][stars], stars,
+        stats: stats.concat([['Score', before, score]]),
+        mind: mindLine, note, btn: 'Start level ' + nextLevel,
+        action: () => { level = nextLevel; startLevel(); }
+      });
+      if (runMode === 'mind') {
+        // the Garden Mind is already designing the next level, started when the player fired
+        const tok = resultToken;
+        const btn = $('resBtn');
+        btn.disabled = true;
+        btn.textContent = 'The Garden Mind is scheming…';
+        const p = mindPending[nextLevel] || (mindSpecs[nextLevel] ? Promise.resolve(mindSpecs[nextLevel]) : mindRequest(nextLevel, lastShot));
+        p.then((sp) => {
+          if (tok !== resultToken) return;
+          btn.disabled = false;
+          btn.textContent = 'Start level ' + nextLevel + ': ' + sp.name;
+          try { btn.focus({ preventScroll: true }); } catch (e) {}
+        });
+      }
+    } else {
+      tries--;
+      saveBest(); updateHud();
+      sfxFail(); if (!reduce) shake = 10; buzz(60);
+      if (tries <= 0) {
+        setMode('over');
+        present({
+          eyebrow: 'Reached level ' + level, title: 'Run over.',
+          stats: [['Score', 0, score], ['Best', best.toLocaleString()], ['Levels cleared', String(level - 1)]],
+          mind: mindLine, note: score > bestAtStart && score > 0 ? '<b>New best score.</b>' : '',
+          btn: 'New run', action: restartRun
+        });
+      } else {
+        setMode('result');
+        present({
+          eyebrow, title: 'Fell short.', stars: 0, stats, mind: mindLine,
+          note: tries + (tries === 1 ? ' try' : ' tries') + ' left. The ' + (spec ? esc(spec.seedName) + 's' : 'seeds') + ' will land somewhere new.',
+          btn: 'Try level again', action: startLevel
+        });
+      }
+    }
+  }
+
+  // ---------- Update ----------
+  const aimActive = () => aim.down || aim.hover;
+
+  function steer(dt) {
+    const top = idle() ? 0 : topInset;
+    const ph = H - top, cx = W / 2, cy = top + ph / 2;
+    const ap = aimActive() ? aim : { x: cx, y: cy, none: true };
+    const wind = spec ? spec.wind : null;
+    // flocking needs neighbours
+    for (const s of seeds) {
+      if (s.age < 0) continue;
+      const m = s.mode;
+      if (m === 'orbit') {
+        const th = s.k * 0.32 * s.dir * dt, c = Math.cos(th), sn = Math.sin(th);
+        let dx = s.x - cx, dy = s.y - cy;
+        s.x = cx + dx * c - dy * sn; s.y = cy + dx * sn + dy * c;
+        const vx = s.vx * c - s.vy * sn; s.vy = s.vx * sn + s.vy * c; s.vx = vx;
+      } else if (m === 'gravity') {
+        s.vy += unit * 0.45 * s.k * dt;
+      } else if (m === 'magnet' && !ap.none) {
+        const dx = ap.x - s.x, dy = ap.y - s.y, d = Math.hypot(dx, dy) + 1;
+        s.vx += (dx / d) * unit * 0.9 * s.k * dt; s.vy += (dy / d) * unit * 0.9 * s.k * dt;
+        const v = Math.hypot(s.vx, s.vy), cap = s.sp0 * 2.4;
+        if (v > cap) { s.vx *= cap / v; s.vy *= cap / v; }
+      } else if (m === 'flee' && !ap.none) {
+        const dx = s.x - ap.x, dy = s.y - ap.y, d = Math.hypot(dx, dy) + 1, R = unit * 0.32;
+        if (d < R) {
+          const f = unit * 2.2 * s.k * (1 - d / R);
+          s.vx += (dx / d) * f * dt; s.vy += (dy / d) * f * dt;
+        }
+        const v = Math.hypot(s.vx, s.vy), cap = s.sp0 * 3;
+        if (v > cap) { s.vx *= cap / v; s.vy *= cap / v; }
+      } else if (m === 'rain') {
+        s.vy = s.sp0 * (0.9 + s.k * 1.2); s.vx *= 0.995;
+      } else if (m === 'zigzag') {
+        const v = Math.hypot(s.vx, s.vy) + 0.001, px = -s.vy / v, py = s.vx / v;
+        const lat = Math.sin(clock * 2.2 + s.phase) * s.sp0 * 1.1 * s.k;
+        s.x += px * lat * dt; s.y += py * lat * dt;
+      } else if (m === 'swarm') {
+        let n = 0, mx = 0, my = 0, ax = 0, ay = 0, sx = 0, sy = 0;
+        const R = unit * 0.22, Rs = unit * 0.05;
+        for (const o of seeds) {
+          if (o === s || o.mode !== 'swarm') continue;
+          const dx = o.x - s.x, dy = o.y - s.y, d = Math.hypot(dx, dy);
+          if (d < R) { n++; mx += o.x; my += o.y; ax += o.vx; ay += o.vy; if (d < Rs && d > 0) { sx -= dx / d; sy -= dy / d; } }
+        }
+        if (n) {
+          s.vx += ((mx / n - s.x) * 0.5 + (ax / n - s.vx) * 1.4 + sx * unit * 0.5) * s.k * dt;
+          s.vy += ((my / n - s.y) * 0.5 + (ay / n - s.vy) * 1.4 + sy * unit * 0.5) * s.k * dt;
+        }
+        const v = Math.hypot(s.vx, s.vy) + 0.001;
+        const lo = s.sp0 * 0.6, hi = s.sp0 * 1.5;
+        const tv = clamp(v, lo, hi);
+        s.vx *= tv / v; s.vy *= tv / v;
+      }
+      if (wind) { s.x += wind.x * unit * 0.06 * dt; s.y += wind.y * unit * 0.06 * dt; }
+    }
+    // waltzing pairs rotate about their midpoint
+    for (const a of seeds) {
+      if (a.mode !== 'waltz' || !a.partner || a.age < 0) continue;
+      const b = a.partner;
+      if (a.pid > b.pid) continue;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, th = a.k * 1.6 * a.dir * dt;
+      const c = Math.cos(th), sn = Math.sin(th);
+      for (const q of [a, b]) {
+        const dx = q.x - mx, dy = q.y - my;
+        q.x = mx + dx * c - dy * sn; q.y = my + dx * sn + dy * c;
+      }
+      const vx = (a.vx + b.vx) / 2, vy = (a.vy + b.vy) / 2;
+      a.vx = b.vx = vx; a.vy = b.vy = vy;
+    }
+  }
+
+  function update(rawDt) {
+    clock += rawDt;
+    let target = 1;
+    if (!reduce) {
+      if (mode === 'ready' && aim.down) target = 0.25;
+      if (slowT > 0) { target = Math.min(target, 0.4); slowT -= rawDt; }
+    }
+    timeScale += (target - timeScale) * Math.min(1, rawDt * 10);
+    const dt = rawDt * timeScale;
+
+    shake *= Math.pow(0.001, rawDt);
+    if (shake < 0.05) shake = 0;
+
+    for (const m of dust) {
+      m.x += m.vx * m.z * rawDt; m.y += m.vy * m.z * rawDt;
+      if (m.y < -4) { m.y = H + 4; m.x = rand(W); }
+      if (m.x < -4) m.x = W + 4; else if (m.x > W + 4) m.x = -4;
+    }
+    for (const b of blobs) {
+      b.x += b.vx * rawDt; b.y += b.vy * rawDt;
+      if (b.x < -100 || b.x > W + 100) b.vx *= -1;
+      if (b.y < -100 || b.y > H + 100) b.vy *= -1;
+    }
+    const k = 1 - Math.exp(-rawDt * 2.2);
+    bgA = mixc(bgA, world.bg[0], k); bgB = mixc(bgB, world.bg[1], k);
+
+    const top = idle() ? 0 : topInset;
+    steer(dt);
+    for (const s of seeds) {
+      s.age += rawDt;
+      const f = s.mode === 'pulse' ? 0.35 + 1.65 * (0.5 + 0.5 * Math.sin(clock * 1.4 + s.phase)) : 1;
+      s.x += s.vx * dt * f; s.y += s.vy * dt * f;
+      if (s.x < s.r) { s.x = s.r; s.vx = Math.abs(s.vx); }
+      else if (s.x > W - s.r) { s.x = W - s.r; s.vx = -Math.abs(s.vx); }
+      if (s.y < top + s.r) { s.y = top + s.r; s.vy = Math.abs(s.vy); }
+      else if (s.y > H - s.r) {
+        if (s.mode === 'rain') { s.y = top + s.r; s.x = rand(s.r, W - s.r); }
+        else {
+          s.y = H - s.r;
+          s.vy = -Math.abs(s.vy) * (s.mode === 'gravity' ? 0.9 : 1);
+          if (s.mode === 'gravity' && Math.abs(s.vy) < unit * 0.12) s.vy = -unit * rand(0.18, 0.4);
+        }
+      }
+    }
+
+    for (let i = blooms.length - 1; i >= 0; i--) {
+      const b = blooms[i];
+      b.age += dt;
+      b.rot += reduce ? 0 : b.spin * dt;
+      if (b.age >= b.tGrow + b.tHold + b.tShrink) { blooms.splice(i, 1); continue; }
+      b.r = bloomRadius(b);
+    }
+
+    for (const b of blooms) {
+      if (b.age > b.tGrow + b.tHold) continue;
+      for (let i = seeds.length - 1; i >= 0; i--) {
+        const s = seeds[i];
+        if (s.age < 0) continue;
+        const dx = s.x - b.x, dy = s.y - b.y, rr = b.r + s.r;
+        if (dx * dx + dy * dy <= rr * rr) {
+          seeds.splice(i, 1);
+          if (s.partner) { s.partner.partner = null; s.partner.mode = 'drift'; }
+          spawnBloom(s.x, s.y, b.gen + 1, b.silent, s.kind);
+        }
+      }
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.age += rawDt;
+      if (p.age >= p.life) { particles.splice(i, 1); continue; }
+      p.x += p.vx * rawDt; p.y += p.vy * rawDt;
+      if (p.t === 's') { p.vx *= 0.94; p.vy *= 0.94; }
+      else { p.vy += 40 * rawDt; p.vx *= 0.99; p.rot += p.vr * rawDt; }
+    }
+    for (let i = pops.length - 1; i >= 0; i--) {
+      pops[i].age += rawDt;
+      if (pops[i].age > pops[i].life) pops.splice(i, 1);
+    }
+
+    if (shownScore !== score) {
+      shownScore += (score - shownScore) * Math.min(1, rawDt * 9);
+      if (Math.abs(score - shownScore) < 1) shownScore = score;
+      $('hudScore').textContent = dispInt(shownScore);
+    }
+
+    if (idle()) {
+      if (blooms.length) demoT = 0; else demoT += rawDt;
+      refillT += rawDt;
+      if (refillT > 0.35) { refillT = 0; if (seeds.length < 24) edgeSeed(); }
+      if (!reduce && demoT > 2.4 && seeds.length > 8) {
+        const s = seeds[Math.floor(rand(seeds.length))];
+        spawnBloom(s.x + rand(-10, 10), s.y + rand(-10, 10), 0, true, 'n');
+        demoT = 0;
+      }
+    } else if (mode === 'blooming' && blooms.length === 0) {
+      setMode('settling');
+      settleT = 0.7;
+    } else if (mode === 'settling') {
+      settleT -= rawDt;
+      if (settleT <= 0) finishLevel();
+    }
+  }
+
+  // ---------- Draw ----------
+  function drawBloom(b) {
+    const r = b.r;
+    if (r < 0.5) return;
+    const shrinkT = b.age - b.tGrow - b.tHold;
+    const fade = shrinkT > 0 ? 1 - 0.6 * (shrinkT / b.tShrink) : 1;
+    const c = b.col, light = mixc(c, WHITE, 0.45);
+
+    const gl = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, r * 1.55);
+    gl.addColorStop(0, rgba(c, 0.5 * fade));
+    gl.addColorStop(0.55, rgba(c, 0.16 * fade));
+    gl.addColorStop(1, rgba(c, 0));
+    ctx.fillStyle = gl;
+    ctx.beginPath(); ctx.arc(b.x, b.y, r * 1.55, 0, TAU); ctx.fill();
+
+    const layers = [
+      { n: b.petals, len: 0.5, wid: 0.23 * (8 / b.petals + 0.2), dist: 0.5, rot: b.rot, fill: 0.3, line: 0.85, col: c },
+      { n: b.petals, len: 0.34, wid: 0.15 * (8 / b.petals + 0.2), dist: 0.3, rot: -b.rot * 1.4 + 0.4, fill: 0.4, line: 0.7, col: light }
+    ];
+    ctx.lineWidth = 1.4;
+    for (const L of layers) {
+      ctx.fillStyle = rgba(L.col, L.fill * fade);
+      ctx.strokeStyle = rgba(L.col, L.line * fade);
+      for (let i = 0; i < L.n; i++) {
+        const a = L.rot + (i * TAU) / L.n;
+        ctx.beginPath();
+        ctx.ellipse(b.x + Math.cos(a) * r * L.dist, b.y + Math.sin(a) * r * L.dist, r * L.len, r * L.wid, a, 0, TAU);
+        ctx.fill(); ctx.stroke();
+      }
+    }
+    const cg = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, r * 0.2);
+    cg.addColorStop(0, rgba(WHITE, 0.95 * fade));
+    cg.addColorStop(1, rgba(light, 0));
+    ctx.fillStyle = cg;
+    ctx.beginPath(); ctx.arc(b.x, b.y, r * 0.2, 0, TAU); ctx.fill();
+
+    const rp = b.age / 0.55;
+    if (rp < 1) {
+      ctx.strokeStyle = rgba(light, (1 - rp) * 0.7);
+      ctx.lineWidth = 2.5 * (1 - rp) + 0.5;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.maxR * (0.4 + 0.95 * (1 - Math.pow(1 - rp, 2))), 0, TAU); ctx.stroke();
+    }
+    ctx.strokeStyle = rgba(c, 0.35 * fade);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, TAU); ctx.stroke();
+  }
+
+  function aimPoint() {
+    const kbd = document.activeElement === canvas && !aim.hover && !aim.down;
+    if (!(mode === 'ready' || mode === 'title' || mode === 'reveal')) return null;
+    if (aim.down || aim.hover || (kbd && mode === 'ready')) return aim;
+    return null;
+  }
+
+  function draw() {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    const bg = ctx.createLinearGradient(0, 0, W * 0.3, H);
+    bg.addColorStop(0, rgba(bgA, 1));
+    bg.addColorStop(1, rgba(bgB, 1));
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    if (shake > 0) ctx.translate(rand(-shake, shake) * 0.6, rand(-shake, shake) * 0.6);
+
+    ctx.globalCompositeOperation = 'screen';
+    for (const b of blobs) {
+      const rad = Math.max(W, H) * b.r, col = pal[b.c % pal.length];
+      const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, rad);
+      g.addColorStop(0, rgba(col, 0.16));
+      g.addColorStop(1, rgba(col, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(b.x - rad, b.y - rad, rad * 2, rad * 2);
+    }
+    ctx.fillStyle = '#fff6e6';
+    for (const m of dust) {
+      ctx.globalAlpha = (0.15 + 0.35 * (0.5 + 0.5 * Math.sin(clock * 1.5 + m.tw))) * m.z;
+      ctx.beginPath(); ctx.arc(m.x, m.y, 0.8 + m.z * 1.2, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // waltz tethers
+    ctx.strokeStyle = 'rgba(255,226,160,0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const s of seeds) if (s.partner && s.pid < s.partner.pid && s.age > 0) { ctx.moveTo(s.x, s.y); ctx.lineTo(s.partner.x, s.partner.y); }
+    ctx.stroke();
+
+    for (const b of blooms) drawBloom(b);
+
+    const ap = aimPoint();
+    const reach = ap ? reachR() : 0;
+    for (const s of seeds) {
+      const grow = s.age < 0 ? 0 : s.age < 0.5 ? easeOutBack(s.age / 0.5) : 1;
+      if (grow <= 0) continue;
+      const near = ap && Math.hypot(s.x - ap.x, s.y - ap.y) <= reach + s.r;
+      const tw = reduce ? 1 : 1 + 0.12 * Math.sin(clock * 3 + s.phase);
+      const sp = sprites[s.kind] || sprites.n;
+      const hr = s.r * (s.kind === 'n' ? 4.4 : 5) * tw * grow * (near ? 1.5 : 1);
+      const sx = s.vx * 0.16, sy = s.vy * 0.16;
+      ctx.globalAlpha = 0.28 * grow;
+      ctx.strokeStyle = KIND_COL[s.kind] || '#ffe2a0';
+      ctx.lineWidth = s.r * 1.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - sx, s.y - sy); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.drawImage(sp, s.x - hr, s.y - hr, hr * 2, hr * 2);
+      if (s.kind !== 'n') {
+        ctx.strokeStyle = KIND_COL[s.kind];
+        ctx.globalAlpha = 0.7 * grow;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash(s.kind === 'giant' ? [4, 5] : s.kind === 'splitter' ? [2, 4] : []);
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r * 2.1 * grow + (reduce ? 0 : Math.sin(clock * 4 + s.phase) * 1.5), 0, TAU); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    if (ap) {
+      const down = aim.down;
+      const pulse = reduce ? 1 : 1 + 0.025 * Math.sin(clock * 6);
+      const col = pal[0];
+      let inReach = 0;
+      for (const s of seeds) if (s.age >= 0 && Math.hypot(s.x - ap.x, s.y - ap.y) <= reach + s.r) inReach++;
+      const ag = ctx.createRadialGradient(ap.x, ap.y, 0, ap.x, ap.y, reach);
+      ag.addColorStop(0, rgba(col, down ? 0.22 : 0.1));
+      ag.addColorStop(1, rgba(col, down ? 0.06 : 0.02));
+      ctx.fillStyle = ag;
+      ctx.beginPath(); ctx.arc(ap.x, ap.y, reach * pulse, 0, TAU); ctx.fill();
+      ctx.strokeStyle = rgba(mixc(col, WHITE, 0.5), down ? 0.95 : 0.6);
+      ctx.lineWidth = down ? 2.2 : 1.6;
+      ctx.setLineDash([7, 8]);
+      ctx.lineDashOffset = -clock * (down ? 40 : 14);
+      ctx.beginPath(); ctx.arc(ap.x, ap.y, reach * pulse, 0, TAU); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+      ctx.strokeStyle = rgba(WHITE, 0.22);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const s of seeds) {
+        if (s.age >= 0 && Math.hypot(s.x - ap.x, s.y - ap.y) <= reach + s.r) { ctx.moveTo(ap.x, ap.y); ctx.lineTo(s.x, s.y); }
+      }
+      ctx.stroke();
+      ctx.fillStyle = rgba(WHITE, 0.95);
+      ctx.beginPath(); ctx.arc(ap.x, ap.y, 3, 0, TAU); ctx.fill();
+      if (mode === 'ready') {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.font = '600 13px "Outfit", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = rgba(WHITE, 0.9);
+        const noun = spec ? spec.seedName : 'seed';
+        ctx.fillText(inReach + ' ' + noun + (inReach === 1 ? '' : 's') + ' in reach', ap.x, clamp(ap.y + reach + 22, 40, H - 10));
+        ctx.globalCompositeOperation = 'screen';
+      }
+    }
+
+    for (const p of particles) {
+      const t = p.age / p.life;
+      if (p.t === 's') {
+        ctx.globalAlpha = 1 - t;
+        ctx.fillStyle = rgba(p.col, 1);
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1 - t * 0.5), 0, TAU); ctx.fill();
+      } else {
+        ctx.globalAlpha = (1 - t) * 0.9;
+        ctx.fillStyle = rgba(p.col, 1);
+        ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r, p.r * 0.5, p.rot, 0, TAU); ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    for (const f of pops) {
+      const t = f.age / f.life;
+      const sc = t < 0.18 ? easeOutBack(t / 0.18) : 1;
+      ctx.save();
+      ctx.translate(f.x, f.y - t * 34);
+      ctx.scale(sc, sc);
+      ctx.globalAlpha = t > 0.65 ? 1 - (t - 0.65) / 0.35 : 1;
+      ctx.font = f.size > 20 ? '400 ' + f.size + 'px "Bagel Fat One", system-ui, sans-serif' : '700 ' + f.size + 'px "Outfit", system-ui, sans-serif';
+      ctx.lineWidth = Math.max(3, f.size * 0.18);
+      ctx.strokeStyle = 'rgba(14,6,46,0.8)';
+      ctx.strokeText(f.text, 0, 0);
+      ctx.fillStyle = rgba(f.col, 1);
+      ctx.fillText(f.text, 0, 0);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  // ---------- Input ----------
+  function local(e) {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    const p = local(e);
+    aim.x = p.x; aim.y = p.y; aim.down = true; aim.touch = e.pointerType !== 'mouse';
+    if (e.pointerType === 'mouse') aim.hover = true;
+    ensureAudio();
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const p = local(e);
+    if (e.pointerType === 'mouse') { aim.x = p.x; aim.y = p.y; aim.hover = true; }
+    else if (aim.down) { aim.x = p.x; aim.y = p.y; }
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (!aim.down) return;
+    const p = local(e);
+    aim.down = false;
+    aim.x = p.x; aim.y = p.y;
+    fire(p.x, p.y);
+  });
+  canvas.addEventListener('pointercancel', () => { aim.down = false; });
+  canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && !aim.down) aim.hover = false; });
+  canvas.addEventListener('keydown', (e) => {
+    const step = 28;
+    if (e.key === 'ArrowLeft') aim.x = clamp(aim.x - step, 0, W);
+    else if (e.key === 'ArrowRight') aim.x = clamp(aim.x + step, 0, W);
+    else if (e.key === 'ArrowUp') aim.y = clamp(aim.y - step, topInset, H);
+    else if (e.key === 'ArrowDown') aim.y = clamp(aim.y + step, topInset, H);
+    else if (e.key === ' ' || e.key === 'Enter') { if (!e.repeat) fire(aim.x, aim.y); }
+    else return;
+    aim.hover = false;
+    e.preventDefault();
+  });
+
+  $('playBtn').addEventListener('click', () => { ensureAudio(); runMode = 'classic'; spec = null; startRun(); });
+  $('wishBtn').addEventListener('click', () => { ensureAudio(); openWish(); });
+  $('mindBtn').addEventListener('click', startMindRun);
+  $('wishBack').addEventListener('click', () => { stopListening(); toTitle(); });
+  $('wishGo').addEventListener('click', inventWorld);
+  $('wishText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); inventWorld(); } });
+  $('dreamCancel').addEventListener('click', () => {
+    dreamToken++; stopDream();
+    if (runMode === 'mind') toTitle(); else { setMode('wish'); }
+  });
+  $('revGo').addEventListener('click', () => { ensureAudio(); hush(); runMode = 'wish'; startRun(); });
+  $('revBack').addEventListener('click', () => { hush(); openWish(); });
+  $('resBtn').addEventListener('click', () => { ensureAudio(); hush(); if (resultAction) resultAction(); });
+  window.addEventListener('resize', resize);
+
+  // ---------- Loop ----------
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.033, Math.max(0, (now - last) / 1000));
+    last = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- Boot ----------
+  function initClaude() {
+    if (!(window.claude && window.claude.use)) { aiStatus(false); return; }
+    window.claude.use('sample').then((s) => { if (s) { sampleFn = s; aiStatus(true); } else aiStatus(false); }).catch(() => aiStatus(false));
+    window.claude.use('tts').then((t) => { if (t) tts = t; }).catch(() => {});
+    window.claude.use('dictation').then((d) => { if (d) { dictation = d; wireDictation(); $('micBtn').hidden = false; } }).catch(() => {});
+  }
+
+  function start(data) {
+    resize();
+    initClaude();
+    if (data && data.run) {
+      runMode = data.runMode === 'wish' || data.runMode === 'mind' ? data.runMode : 'classic';
+      spec = runMode !== 'classic' && data.spec ? cleanSpec(data.spec) : null;
+      if (runMode !== 'classic' && !spec) runMode = 'classic';
+      level = Math.max(1, data.level | 0 || 1);
+      if (runMode === 'mind') mindSpecs[level] = spec;
+      score = data.score | 0; shownScore = score;
+      tries = Math.max(1, data.tries | 0 || 3);
+      bestAtStart = data.bestAtStart | 0;
+      startLevel();
+      $('hudScore').textContent = dispInt(score);
+    } else {
+      toTitle();
+    }
+    last = performance.now();
+    requestAnimationFrame(frame);
+  }
+
+  if (window.claude && window.claude.hot && window.claude.hot.snapshot) {
+    window.claude.hot.snapshot(() => ({ run: !idle(), level, score, tries, bestAtStart, runMode, spec: runMode === 'classic' ? null : specToJson(spec) }));
+  }
+  function specToJson(sp) {
+    if (!sp) return null;
+    return Object.assign({}, sp, { bg: sp.bg.map(toHex), palette: sp.palette.map(toHex) });
+  }
+  if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);
+  else start((window.claude && window.claude.hot && window.claude.hot.data) || {});
+})();
+</script>
+</body>
+</html>
